@@ -1,0 +1,6 @@
+tmp
+bin
+*.exe
+*.test
+coverage.out
+

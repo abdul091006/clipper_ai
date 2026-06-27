@@ -1,0 +1,104 @@
+services:
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8080/api/v1
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8080/api/v1
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+  backend:
+    build:
+      context: ./backend
+    environment:
+      APP_ENV: development
+      HTTP_ADDR: :8080
+      CORS_ALLOWED_ORIGINS: http://localhost:3000
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/clipper_ai?sslmode=disable
+      RUN_MIGRATIONS: "true"
+      JWT_SECRET: local-dev-change-me-with-a-long-random-secret
+      ACCESS_TOKEN_TTL: 24h
+      AI_SERVICE_URL: http://ai:8000
+      AI_SCORER: auto
+      AI_GEMINI_MODEL: gemini-3.5-flash
+      AI_TIMEOUT: 12h
+      AI_MAX_CONCURRENT_JOBS: 1
+      PROGRESS_CALLBACK_BASE_URL: http://backend:8080
+      PROGRESS_CALLBACK_TOKEN: local-progress-token
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin123
+      MINIO_BUCKET: clipper-artifacts
+      MINIO_REGION: us-east-1
+      MINIO_USE_SSL: "false"
+    ports:
+      - "8080:8080"
+    volumes:
+      - ai-runs:/data/ai-runs:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+      ai:
+        condition: service_started
+
+  ai:
+    build:
+      context: ./ai
+    env_file:
+      - ./ai/.env
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8000
+      CLIPPER_WORK_DIR: /data/ai-runs
+      CLIPPER_MIN_VIRAL_SCORE: 82
+      CLIPPER_MAX_CLIP_DURATION_SECONDS: 150
+      CLIPPER_MAX_SELECTED_CLIPS: 0
+      CLIPPER_MAX_CLIPS_PER_HOUR: 0
+      AI_MAX_CONCURRENT_JOBS: 1
+      WHISPER_MODEL: small
+      WHISPER_DEVICE: auto
+      WHISPER_COMPUTE_TYPE: default
+    ports:
+      - "8000:8000"
+    volumes:
+      - ai-runs:/data/ai-runs
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: clipper_ai
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d clipper_ai"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin 
+      MINIO_ROOT_PASSWORD: minioadmin123
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/data
+
+volumes:
+  ai-runs:
+  postgres-data:
+  minio-data:
